@@ -112,6 +112,48 @@ export function sanitizeText(s: string | undefined, max: number): string | undef
   return t.length ? t : undefined;
 }
 
+
+/**
+ * Detects whether a string is a UPI payment provider name (e.g. PhonePe, Paytm, Google Pay)
+ * or a generic placeholder (e.g. "Merchant", "N/A"), rather than an actual merchant/payee name.
+ * PayTrack NEVER uses PSP brand names or placeholders as the merchant name.
+ */
+export function isPspOrPlaceholderName(name: string | null | undefined): boolean {
+  if (!name) return true;
+  const clean = name.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!clean) return true;
+
+  const pspTokens = [
+    'phonepe', 'phonepemerchant', 'phonepeqr', 'phonepebusiness',
+    'paytm', 'paytmmerchant', 'paytmqr', 'paytmpaymentsbank', 'paytmbusiness',
+    'googlepay', 'gpay', 'gpaymerchant', 'googlepaymerchant', 'googlepaybusiness',
+    'bhim', 'bhimupi', 'bhimmerchant', 'bhimapp',
+    'bharatpe', 'bharatpemerchant', 'bharatpeqr',
+    'amazonpay', 'amazonpaymerchant', 'amazonupi',
+    'cred', 'credmerchant', 'credpay',
+    'mobikwik', 'freecharge', 'airtelpaymentsbank', 'jiopay',
+    'merchant', 'upimerchant', 'payee', 'customer', 'user', 'store', 'business',
+    'na', 'null', 'undefined', 'nil', 'none'
+  ];
+
+  if (pspTokens.includes(clean)) return true;
+
+  if (/^(phonepe|paytm|googlepay|gpay|bhim|bharatpe|amazonpay|cred)[a-z0-9]*(merchant|qr|business|user|store)?$/i.test(clean)) {
+    return true;
+  }
+
+  return false;
+}
+
+export const MERCHANT_NAME_UNAVAILABLE = 'Merchant name unavailable';
+
+export function getMerchantDisplayName(name: string | null | undefined): string {
+  if (!name || isPspOrPlaceholderName(name)) {
+    return MERCHANT_NAME_UNAVAILABLE;
+  }
+  return name.trim();
+}
+
 function parseQuery(q: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of q.split('&')) {
@@ -119,7 +161,23 @@ function parseQuery(q: string): Record<string, string> {
     const i = part.indexOf('=');
     const k = (i === -1 ? part : part.slice(0, i)).trim().toLowerCase();
     const v = i === -1 ? '' : safeDecode(part.slice(i + 1), k);
-    if (k && !(k in out)) out[k] = v;
+    if (!k) continue;
+
+    if (!(k in out)) {
+      out[k] = v;
+    } else {
+      // If parameter is duplicated (e.g. pn=PhonePe&pn=RealStore or vice-versa):
+      // For 'pn', prioritize an actual merchant name over a PSP placeholder or empty string.
+      if (k === 'pn') {
+        const existingIsPsp = isPspOrPlaceholderName(out[k]);
+        const newIsPsp = isPspOrPlaceholderName(v);
+        if (existingIsPsp && !newIsPsp) {
+          out[k] = v;
+        }
+      } else if (!out[k] && v) {
+        out[k] = v;
+      }
+    }
   }
   return out;
 }
@@ -160,7 +218,10 @@ export function fromParams(params: Record<string, string>, source: UpiPayload['s
     ok: true,
     payload: {
       pa,
-      pn: sanitizeText(params.pn, 100),
+      pn: (() => {
+        const rawPn = sanitizeText(params.pn, 100);
+        return (rawPn && !isPspOrPlaceholderName(rawPn)) ? rawPn : undefined;
+      })(),
       amountPaise,
       minAmountPaise,
       currency: 'INR',
@@ -554,16 +615,24 @@ export function getZeroAlterationUpiLaunchUri(
   if (qrSource !== 'MANUAL_UPI' && rawQrPayload && rawQrPayload.trim().toLowerCase().startsWith('upi:')) {
     let raw = rawQrPayload.trim();
 
-    // 1. Normalize scheme & host to lowercase upi://pay?
+    // 1. Signed QR (sign=...):
+    // Cryptographic signature covers the exact parameter string created by the acquirer/merchant.
+    // PayTrack MUST NEVER modify or inject parameters into a signed QR payload, as doing so
+    // invalidates the digital signature and triggers security rejections in bank UPI apps.
+    if (/[?&]sign=/i.test(raw)) {
+      return raw.replace(/^upi:\/\/[a-z]+\/?\??/i, 'upi://pay?');
+    }
+
+    // 2. Unsigned QR:
+    // Normalize scheme & host to lowercase upi://pay?
     raw = raw.replace(/^upi:\/\/[a-z]+\/?\??/i, 'upi://pay?');
 
-    // 2. Safely encode unencoded literal spaces in the query string to %20 for RFC 3986 compliance
+    // Safely encode unencoded literal spaces in the query string to %20 for RFC 3986 compliance
     if (raw.includes(' ')) {
       raw = raw.replace(/ /g, '%20');
     }
 
-    // 3. Check for existing amount:
-    // If raw QR contains am= with a valid non-zero amount (> 0), it is a fixed/locked amount QR.
+    // Check for existing non-zero amount in unsigned dynamic QR
     const amMatch = /[?&]am=([^&]*)/i.exec(raw);
     const hasFixedNonZeroAmount = amMatch && Number(amMatch[1]) > 0;
 
@@ -573,7 +642,7 @@ export function getZeroAlterationUpiLaunchUri(
 
     const amountStr = (amountPaise / 100).toFixed(2);
 
-    // 4. If am is present but 0 or 0.00 or empty, replace it with the user-confirmed amount
+    // If am is present but 0 or 0.00 or empty, replace it with the user-confirmed amount
     if (amMatch) {
       raw = raw.replace(/([?&])am=[^&]*/i, `$1am=${amountStr}`);
       if (!/[?&]cu=/i.test(raw)) {
@@ -582,7 +651,7 @@ export function getZeroAlterationUpiLaunchUri(
       return raw;
     }
 
-    // 5. If am is missing, prepare additions (am=X.XX, cu=INR, optional tn)
+    // If am is missing, prepare additions (am=X.XX, cu=INR, optional tn)
     let additions = `am=${amountStr}`;
     if (!/[?&]cu=/i.test(raw)) {
       additions += '&cu=INR';
@@ -592,19 +661,7 @@ export function getZeroAlterationUpiLaunchUri(
       additions += `&tn=${encodeURIComponent(trimmedReason)}`;
     }
 
-    // 6. Handle signature (sign=...):
-    // NPCI UPI Specification Section 3.1: "The signature tag (sign) MUST be the last tag in the URI string."
-    // If raw contains sign=..., insert additions BEFORE sign= so the cryptographic signature remains at the end!
-    const signIdx = raw.search(/[?&]sign=/i);
-    if (signIdx !== -1) {
-      const beforeSign = raw.slice(0, signIdx);
-      const signPart = raw.slice(signIdx);
-      const signContent = signPart.slice(1); // strip leading ? or &
-      const sep = beforeSign.includes('?') ? '&' : '?';
-      return `${beforeSign}${sep}${additions}&${signContent}`;
-    }
-
-    // If no sign= tag, append additions to the query string
+    // Append additions to the query string
     const separator = raw.includes('?') ? '&' : '?';
     return `${raw}${separator}${additions}`;
   }

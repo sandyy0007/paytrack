@@ -75,8 +75,8 @@ export async function launchUpiPayment(uri: string, packageName: string | null):
       return { launched: true, returnedVia: 'foreground', response: null, resultCode: null };
     } catch (e) {
       const msg = String((e as Error)?.message ?? e);
-      if (packageName && /activity|resolve|found|install/i.test(msg)) {
-        // Fallback: If preferred app is uninstalled or cannot resolve the intent,
+      if (packageName) {
+        // Fallback: If targeted app fails to launch or is uninstalled,
         // try the system chooser before declaring failure.
         try {
           const fallbackActivity = IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
@@ -93,8 +93,30 @@ export async function launchUpiPayment(uri: string, packageName: string | null):
           }
           return { launched: true, returnedVia: 'foreground', response: null, resultCode: null };
         } catch {
+          // Secondary fallback to Linking.openURL if IntentLauncher encounters issues
+          try {
+            const canOpen = await Linking.canOpenURL(uri);
+            if (canOpen) {
+              await Linking.openURL(uri);
+              await fg.promise;
+              return { launched: true, returnedVia: 'foreground', response: null, resultCode: null };
+            }
+          } catch {
+            /* ignore */
+          }
           return { launched: false, reason: 'NO_APP', message: `${appNameForPackage(packageName)} doesn't seem to be installed, and no other UPI app was found.` };
         }
+      }
+      // If no packageName was specified, attempt Linking.openURL as fallback before failing
+      try {
+        const canOpen = await Linking.canOpenURL(uri);
+        if (canOpen) {
+          await Linking.openURL(uri);
+          await fg.promise;
+          return { launched: true, returnedVia: 'foreground', response: null, resultCode: null };
+        }
+      } catch {
+        /* ignore */
       }
       return /activity|resolve|found/i.test(msg) ? noApp : { launched: false, reason: 'LAUNCH_FAILED', message: "Couldn't open the UPI app." };
     } finally {

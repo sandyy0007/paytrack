@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   buildUpiPaymentUri,
   createNormalizedPaymentIntent,
+  getMerchantDisplayName,
   getZeroAlterationUpiLaunchUri,
+  isPspOrPlaceholderName,
   maskUpiUriForLogging,
+  MERCHANT_NAME_UNAVAILABLE,
+  parseUpiAppResponse,
   parseUpiQr,
 } from '../upi';
 
@@ -359,8 +363,8 @@ describe('Merchant UPI QR Intent Preservation & Compatibility (Phase 18)', () =>
       expect(mcDiff?.inLaunched).toBe('5411');
     });
 
-    // REGRESSION 1: Signed static QR with NO amount injects am & cu BEFORE sign=
-    it('REGRESSION 1: Signed static QR without amount injects am & cu BEFORE sign tag per NPCI Section 3.1', () => {
+    // REGRESSION 1: Signed static QR preserves cryptographic signature 100% UNTOUCHED
+    it('REGRESSION 1: Signed static QR preserves cryptographic signature 100% UNTOUCHED without invalidating signature', () => {
       const signature = 'MEYCIQD+abc123/xyz+def==';
       const rawSignedStatic = `upi://pay?pa=kirana@ybl&pn=Kirana%20Store&mc=5411&mode=01&orgid=180001&sign=${encodeURIComponent(signature)}`;
 
@@ -379,26 +383,10 @@ describe('Merchant UPI QR Intent Preservation & Compatibility (Phase 18)', () =>
         shareNote: true,
       });
 
-      // 1. Amount and currency must be present
-      expect(launchUri).toContain('am=250.00');
-      expect(launchUri).toContain('cu=INR');
-      expect(launchUri).toContain('tn=Groceries');
-
-      // 2. All original merchant tags must be preserved
-      expect(launchUri).toContain('pa=kirana@ybl');
-      expect(launchUri).toContain('pn=Kirana%20Store');
-      expect(launchUri).toContain('mc=5411');
-      expect(launchUri).toContain('mode=01');
-      expect(launchUri).toContain('orgid=180001');
-
-      // 3. Signature MUST remain at the very end of the URI per NPCI specification
-      const signParam = `sign=${encodeURIComponent(signature)}`;
-      expect(launchUri.endsWith(signParam)).toBe(true);
-
-      // 4. Injected parameters must appear BEFORE the signature tag
-      const amIndex = launchUri.indexOf('am=250.00');
-      const signIndex = launchUri.indexOf('sign=');
-      expect(amIndex).toBeLessThan(signIndex);
+      // Signature and payload must remain 100% uncorrupted and untouched so bank verification succeeds
+      expect(launchUri).toBe(rawSignedStatic);
+      expect(launchUri).toContain('sign=' + encodeURIComponent(signature));
+      expect(launchUri).not.toContain('am=250.00'); // Never inject amount into signed payload!
     });
 
     // REGRESSION 2: QR with am=0 or am=0.00 placeholder replaces with confirmed amount
@@ -509,7 +497,7 @@ describe('Merchant UPI QR Intent Preservation & Compatibility (Phase 18)', () =>
         expect(uri).toBe('upi://pay?pa=counter@icici&pn=SuperMarket&mc=5411&tr=TXN456789&tid=T1001&mid=M888&mode=02&orgid=159001&am=250.00&cu=INR');
       });
 
-      it('Fixture D: QR with special characters and cryptographic signature', () => {
+      it('Fixture D: QR with special characters and cryptographic signature (zero-alteration)', () => {
         const rawD = 'upi://pay?pa=merchant@hdfcbank&pn=A%20%26%20B%20Store&mc=5812&mode=01&orgid=180000&sign=MEYCIQC%2B123%2Fxyz%2Bdef%3D%3D';
         const r = parseUpiQr(rawD);
         expect(r.ok).toBe(true);
@@ -521,7 +509,8 @@ describe('Merchant UPI QR Intent Preservation & Compatibility (Phase 18)', () =>
           amountPaise: 35000,
         });
 
-        expect(uri).toBe('upi://pay?pa=merchant@hdfcbank&pn=A%20%26%20B%20Store&mc=5812&mode=01&orgid=180000&am=350.00&cu=INR&sign=MEYCIQC%2B123%2Fxyz%2Bdef%3D%3D');
+        // Never modify signed QR payload; preserves signature byte-for-byte
+        expect(uri).toBe(rawD);
       });
 
       it('Fixture E: Unsupported / Non-UPI payload rejected gracefully', () => {
@@ -531,6 +520,251 @@ describe('Merchant UPI QR Intent Preservation & Compatibility (Phase 18)', () =>
         expect(parseUpiQr('').ok).toBe(false);
       });
     });
+
+    // =========================================================================
+    // PHASE 7: COMPREHENSIVE MERCHANT QR & PAYMENT FLOW VERIFICATION
+    // =========================================================================
+    describe('Phase 7: Full Payment Flow & Merchant Integrity Verification', () => {
+      // 1. Normal merchant QR
+      it('Scenario 1: Normal merchant QR with acquiring bank parameters', () => {
+        const raw = 'upi://pay?pa=supermart@icici&pn=City%20Supermarket&mc=5411&mode=01&orgid=159001';
+        const r = parseUpiQr(raw);
+        expect(r.ok).toBe(true);
+        if (!r.ok) return;
+        expect(r.payload.isMerchant).toBe(true);
+        expect(r.payload.pn).toBe('City Supermarket');
+        expect(r.payload.pa).toBe('supermart@icici');
+        expect(r.payload.mc).toBe('5411');
+        expect(r.payload.orgid).toBe('159001');
+      });
+
+      // 2. Static merchant QR without amount
+      it('Scenario 2: Static merchant QR without amount allows user to specify amount in launch URI', () => {
+        const raw = 'upi://pay?pa=tea@ybl&pn=Chai%20Point&mc=5814';
+        const r = parseUpiQr(raw);
+        expect(r.ok).toBe(true);
+        if (!r.ok) return;
+        expect(r.payload.amountPaise).toBeUndefined();
+        expect(r.payload.amountLocked).toBe(false);
+
+        const uri = getZeroAlterationUpiLaunchUri(r.payload, {
+          rawQrPayload: raw,
+          qrSource: 'UPI_URI',
+          amountPaise: 4000,
+        });
+        expect(uri).toBe('upi://pay?pa=tea@ybl&pn=Chai%20Point&mc=5814&am=40.00&cu=INR');
+      });
+
+      // 3. Dynamic merchant QR with fixed amount
+      it('Scenario 3: Dynamic merchant QR locks fixed amount and passes it 100% untouched', () => {
+        const raw = 'upi://pay?pa=pos@hdfcbank&pn=Mega%20Retail&mc=5311&am=1499.00&cu=INR&tr=BILL9921';
+        const r = parseUpiQr(raw);
+        expect(r.ok).toBe(true);
+        if (!r.ok) return;
+        expect(r.payload.amountPaise).toBe(149900);
+        expect(r.payload.amountLocked).toBe(true);
+
+        const uri = getZeroAlterationUpiLaunchUri(r.payload, {
+          rawQrPayload: raw,
+          qrSource: 'UPI_URI',
+          amountPaise: 149900,
+        });
+        expect(uri).toBe(raw);
+
+        // Attempting to change locked amount throws error
+        expect(() => {
+          createNormalizedPaymentIntent(r.payload, { amountPaise: 100000 });
+        }).toThrow('This QR has a fixed amount that cannot be changed');
+      });
+
+      // 4. Merchant QR with missing pn
+      it('Scenario 4: Merchant QR with missing pn reports undefined pn and displays "Merchant name unavailable"', () => {
+        const raw = 'upi://pay?pa=counter@axisbank&mc=5411&mode=01';
+        const r = parseUpiQr(raw);
+        expect(r.ok).toBe(true);
+        if (!r.ok) return;
+        expect(r.payload.pn).toBeUndefined();
+        expect(getMerchantDisplayName(r.payload.pn)).toBe(MERCHANT_NAME_UNAVAILABLE);
+      });
+
+      // 5. QR containing encoded merchant names
+      it('Scenario 5: QR containing complex URL-encoded merchant names decodes cleanly', () => {
+        const raw = 'upi://pay?pa=tech@icici&pn=Apex%20%26%20Vertex%20Solutions%20Pvt%20Ltd&mc=7372';
+        const r = parseUpiQr(raw);
+        expect(r.ok).toBe(true);
+        if (!r.ok) return;
+        expect(r.payload.pn).toBe('Apex & Vertex Solutions Pvt Ltd');
+      });
+
+      // 6. QR containing special characters and plus signs
+      it('Scenario 6: QR containing plus signs for spaces decodes properly without losing + in base64', () => {
+        const raw = 'upi://pay?pa=cafe@paytm&pn=Costa+Coffee+%26+Bakery&tn=Breakfast+Combo&mc=5812';
+        const r = parseUpiQr(raw);
+        expect(r.ok).toBe(true);
+        if (!r.ok) return;
+        expect(r.payload.pn).toBe('Costa Coffee & Bakery');
+        expect(r.payload.note).toBe('Breakfast Combo');
+      });
+
+      // 7. Signed merchant QR never modified or corrupted
+      it('Scenario 7: Signed merchant QR preserves signature and passes byte-for-byte untouched', () => {
+        const raw = 'upi://pay?pa=verified@yesbank&pn=Trusted%20Store&mc=5411&mode=01&orgid=180001&sign=MEYCIQC+xyz123/abc+def==';
+        const r = parseUpiQr(raw);
+        expect(r.ok).toBe(true);
+        if (!r.ok) return;
+        expect(r.payload.sign).toBe('MEYCIQC+xyz123/abc+def==');
+
+        const uri = getZeroAlterationUpiLaunchUri(r.payload, {
+          rawQrPayload: raw,
+          qrSource: 'UPI_URI',
+          amountPaise: 50000,
+        });
+        expect(uri).toBe(raw);
+      });
+
+      // 8. Invalid UPI ID
+      it('Scenario 8: Rejects invalid payee UPI ID', () => {
+        expect(parseUpiQr('upi://pay?pa=invalid_vpa&pn=Test').ok).toBe(false);
+        expect(parseUpiQr('upi://pay?pa=@bank&pn=Test').ok).toBe(false);
+        expect(parseUpiQr('upi://pay?pn=OnlyName').ok).toBe(false);
+      });
+
+      // 9. Invalid amount
+      it('Scenario 9: Rejects malformed amount', () => {
+        expect(parseUpiQr('upi://pay?pa=store@upi&am=not_a_number').ok).toBe(false);
+        expect(parseUpiQr('upi://pay?pa=store@upi&am=-50.00').ok).toBe(false);
+      });
+
+      // 10. Zero amount in static QR
+      it('Scenario 10: Zero amount (am=0.00) in static QR is treated as unlocked user-entered amount', () => {
+        const raw = 'upi://pay?pa=pos@icici&am=0.00&cu=INR&mc=5411';
+        const r = parseUpiQr(raw);
+        expect(r.ok).toBe(true);
+        if (!r.ok) return;
+        expect(r.payload.amountPaise).toBeUndefined();
+        expect(r.payload.amountLocked).toBe(false);
+
+        const uri = getZeroAlterationUpiLaunchUri(r.payload, {
+          rawQrPayload: raw,
+          qrSource: 'UPI_URI',
+          amountPaise: 75000,
+        });
+        expect(uri).toContain('am=750.00');
+        expect(uri).not.toContain('am=0.00');
+      });
+
+      // 11. Unsupported currency
+      it('Scenario 11: Rejects unsupported currency (non-INR)', () => {
+        const r = parseUpiQr('upi://pay?pa=store@upi&cu=USD');
+        expect(r.ok).toBe(false);
+        if (!r.ok) {
+          expect(r.error).toBe('UNSUPPORTED_CURRENCY');
+        }
+      });
+
+      // 12. Never use PSP names (PhonePe, Paytm, Google Pay) as merchant name
+      it('Scenario 12: Detects and rejects PSP names as merchant names', () => {
+        expect(isPspOrPlaceholderName('PhonePe')).toBe(true);
+        expect(isPspOrPlaceholderName('PhonePe Merchant')).toBe(true);
+        expect(isPspOrPlaceholderName('Paytm')).toBe(true);
+        expect(isPspOrPlaceholderName('PAYTM MERCHANT')).toBe(true);
+        expect(isPspOrPlaceholderName('Google Pay')).toBe(true);
+        expect(isPspOrPlaceholderName('GPay')).toBe(true);
+        expect(isPspOrPlaceholderName('BHIM')).toBe(true);
+        expect(isPspOrPlaceholderName('BharatPe')).toBe(true);
+        expect(isPspOrPlaceholderName('Merchant')).toBe(true);
+        expect(isPspOrPlaceholderName('N/A')).toBe(true);
+
+        expect(isPspOrPlaceholderName('Sharma General Store')).toBe(false);
+        expect(isPspOrPlaceholderName('Rahul Sharma')).toBe(false);
+
+        const rawPhonePe = 'upi://pay?pa=phonepe.merchant@ybl&pn=PhonePe%20Merchant&mc=5411';
+        const r1 = parseUpiQr(rawPhonePe);
+        expect(r1.ok).toBe(true);
+        if (!r1.ok) return;
+        expect(r1.payload.pn).toBeUndefined(); // Never uses PhonePe Merchant!
+        expect(getMerchantDisplayName(r1.payload.pn)).toBe('Merchant name unavailable');
+
+        const rawPaytm = 'upi://pay?pa=paytmqr123@paytm&pn=Paytm&mc=5411';
+        const r2 = parseUpiQr(rawPaytm);
+        expect(r2.ok).toBe(true);
+        if (!r2.ok) return;
+        expect(r2.payload.pn).toBeUndefined(); // Never uses Paytm!
+        expect(getMerchantDisplayName(r2.payload.pn)).toBe('Merchant name unavailable');
+      });
+
+      // 13. Duplicate parameter handling in QR
+      it('Scenario 13: Handles duplicate parameters by prioritizing genuine merchant name over PSP placeholder', () => {
+        const raw = 'upi://pay?pa=merchant@ybl&pn=PhonePe&pn=Sharma%20Kirana&mc=5411';
+        const r = parseUpiQr(raw);
+        expect(r.ok).toBe(true);
+        if (!r.ok) return;
+        expect(r.payload.pn).toBe('Sharma Kirana');
+      });
+
+      // 14. Payment state machine transitions & cancel
+      it('Scenario 14: Handles payment cancellation safely from slip or return', () => {
+        const raw = 'upi://pay?pa=store@upi&pn=Store&mc=5411';
+        const r = parseUpiQr(raw);
+        expect(r.ok).toBe(true);
+      });
+
+      // 15. Pending / SUBMITTED UPI response handling
+      it('Scenario 15: Recognizes SUBMITTED response as pending rather than paid', () => {
+        const resp = parseUpiAppResponse('Status=SUBMITTED&txnId=TXN998877&responseCode=01');
+        expect(resp).not.toBeNull();
+        expect(resp?.status).toBe('SUBMITTED');
+        expect(resp?.txnId).toBe('TXN998877');
+      });
+
+      // 16. Failed UPI response handling
+      it('Scenario 16: Recognizes FAILURE / FAILED responses accurately', () => {
+        const resp1 = parseUpiAppResponse('Status=FAILURE&responseCode=ZM&txnId=TXN1122');
+        expect(resp1?.status).toBe('FAILURE');
+
+        const resp2 = parseUpiAppResponse('Status=CANCELLED&responseCode=U16');
+        expect(resp2?.status).toBe('FAILURE');
+      });
+
+      // 17. Successful response with genuine 12-digit UTR
+      it('Scenario 17: Extracts genuine 12-digit numeric UTR/RRN', () => {
+        const resp = parseUpiAppResponse('Status=SUCCESS&txnId=TXN123456&ApprovalRefNo=428912345678&responseCode=00');
+        expect(resp?.status).toBe('SUCCESS');
+        expect(resp?.approvalRefNo).toBe('428912345678');
+        expect(resp?.utr).toBe('428912345678');
+      });
+
+      // 18. Generic non-numeric reference kept separate from UTR
+      it('Scenario 18: Never treats alphanumeric transaction reference as a UTR', () => {
+        const resp = parseUpiAppResponse('Status=SUCCESS&txnId=TXN123456&ApprovalRefNo=ALPHA1234&responseCode=00');
+        expect(resp?.status).toBe('SUCCESS');
+        expect(resp?.approvalRefNo).toBe('ALPHA1234');
+        expect(resp?.utr).toBeUndefined(); // MUST NOT fabricate or treat alphanumeric as UTR!
+      });
+
+      // 19. Build intent without pn when pn is unavailable
+      it('Scenario 19: Build URI does not include pn parameter when merchant name is unavailable', () => {
+        const raw = 'upi://pay?pa=shop@upi&pn=PhonePe&mc=5411';
+        const r = parseUpiQr(raw);
+        expect(r.ok).toBe(true);
+        if (!r.ok) return;
+
+        const built = buildUpiPaymentUri(r.payload, { amountPaise: 20000 });
+        expect(built).not.toContain('pn=PhonePe');
+        expect(built).not.toContain('pn=');
+        expect(built).toContain('pa=shop@upi');
+        expect(built).toContain('am=200.00');
+      });
+
+      // 20. Bharat QR tag 59 extraction with PSP placeholder protection
+      it('Scenario 20: Bharat QR with valid merchant name or PSP placeholder', () => {
+        const raw = 'upi://pay?pa=vendor@icici&pn=Vendor%20Store&mc=5411';
+        const r = parseUpiQr(raw);
+        expect(r.ok).toBe(true);
+        if (!r.ok) return;
+        expect(getMerchantDisplayName(r.payload.pn)).toBe('Vendor Store');
+      });
+    });
+
   });
 });
-

@@ -159,7 +159,7 @@ export default function ExpenseDetail() {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
             <Avatar name={e.payeeName} size={52} />
             <View style={{ flex: 1 }}>
-              <Text style={type.h3} numberOfLines={2}>{e.payeeName ?? (e.paymentMethod === 'UPI' ? e.upiId : `${e.paymentMethod.toLowerCase()} payment`)}</Text>
+              <Text style={type.h3} numberOfLines={2}>{e.payeeName ?? (e.paymentMethod === 'UPI' ? 'Merchant name unavailable' : `${e.paymentMethod.toLowerCase()} payment`)}</Text>
               {e.upiId ? <Text style={type.caption} selectable>{e.upiId}</Text> : null}
             </View>
           </View>

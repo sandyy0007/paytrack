@@ -69,7 +69,7 @@ export function PaymentSlip({ data }: { data: SlipData }) {
       </View>
       <Perforation />
       <View style={styles.body}>
-        <Row label="To" value={[data.payeeName, data.upiId].filter(Boolean).join('\n')} />
+        <Row label="To" value={[data.payeeName ?? 'Merchant name unavailable', data.upiId].filter(Boolean).join('\n')} />
         <Row label="For" value={data.reason ? `${data.reason}  ·  ${data.category}` : data.category} />
         <View style={styles.grid}>
           <View style={{ flex: 1 }}><Row label="Date" value={fmtDateLong(data.createdAt)} /></View>

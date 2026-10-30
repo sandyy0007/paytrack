@@ -153,7 +153,7 @@ export default function Return() {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
           <Avatar name={e.payeeName} size={48} />
           <View style={{ flex: 1 }}>
-            <Text style={type.h3} numberOfLines={1}>{e.payeeName ?? e.upiId}</Text>
+            <Text style={type.h3} numberOfLines={1}>{e.payeeName ?? 'Merchant name unavailable'}</Text>
             {e.upiId ? <Text style={type.caption} numberOfLines={1}>{e.upiId}</Text> : null}
           </View>
         </View>

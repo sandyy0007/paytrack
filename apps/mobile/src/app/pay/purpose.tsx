@@ -71,7 +71,8 @@ export default function Purpose() {
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <View style={{ flex: 1 }}>
             <Text style={type.caption}>Paying</Text>
-            <Text style={type.bodyStrong} numberOfLines={1}>{payload.pn ?? payload.pa}</Text>
+            <Text style={type.bodyStrong} numberOfLines={1}>{payload.pn ?? 'Merchant name unavailable'}</Text>
+            {payload.pa ? <Text style={type.caption} numberOfLines={1}>{payload.pa}</Text> : null}
           </View>
           <AmountDisplay paise={amountPaise} size="md" />
         </View>

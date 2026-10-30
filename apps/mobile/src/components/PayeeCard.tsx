@@ -28,7 +28,7 @@ export function PayeeCard({ name, upiId, merchant, manual }: { name: string | nu
         <Avatar name={name} size={56} />
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={type.overline}>Payee name</Text>
-          <Text style={type.h2} numberOfLines={2}>{name || 'Name not in QR'}</Text>
+          <Text style={type.h2} numberOfLines={2}>{name || 'Merchant name unavailable'}</Text>
         </View>
       </View>
       <View style={styles.divider} />

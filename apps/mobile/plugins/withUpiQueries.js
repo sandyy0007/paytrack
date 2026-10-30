@@ -4,12 +4,22 @@
  */
 const { withAndroidManifest } = require('expo/config-plugins');
 
+const WELL_KNOWN_PACKAGES = [
+  'com.phonepe.app',
+  'com.google.android.apps.nbu.paisa.user',
+  'net.one97.paytm',
+  'in.org.npci.upiapp',
+  'com.dreamplug.androidapp',
+  'in.amazon.mShop.android.shopping',
+];
+
 module.exports = function withUpiQueries(config) {
   return withAndroidManifest(config, (cfg) => {
     const manifest = cfg.modResults.manifest;
     manifest.queries = manifest.queries || [];
-    const already = JSON.stringify(manifest.queries).includes('"android:scheme":"upi"');
-    if (!already) {
+    const json = JSON.stringify(manifest.queries);
+    const hasScheme = json.includes('"android:scheme":"upi"');
+    if (!hasScheme) {
       manifest.queries.push({
         intent: [
           {
@@ -18,6 +28,13 @@ module.exports = function withUpiQueries(config) {
           },
         ],
       });
+    }
+    for (const pkg of WELL_KNOWN_PACKAGES) {
+      if (!json.includes(pkg)) {
+        manifest.queries.push({
+          package: [{ $: { 'android:name': pkg } }],
+        });
+      }
     }
     return cfg;
   });

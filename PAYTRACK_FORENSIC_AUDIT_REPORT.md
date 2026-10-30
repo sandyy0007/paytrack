@@ -419,10 +419,10 @@ C:\Users\SANDEEP\Desktop\Paytrack
 | Component | Status Label | Details |
 |---|---|---|
 | GitHub Push | **PUSHED AND VERIFIED** | Commit `336e6d2` on `master` matches remote. Git LFS active. |
-| Automated Tests | **PASS** | 129/129 tests passed across shared (116) and server (13) suites. |
+| Automated Tests | **PASS** | 149/149 tests passed across shared (136) and server (13) suites. |
 | Typecheck & Export | **PASS** | Monorepo typecheck 0 errors, Metro exported 2,073 modules. |
 | Release APK / AAB | **BUILD VERIFIED** | Built clean from current source; archive integrity verified. |
-| Merchant UPI QR Fix | **CODE & BUILD VERIFIED** | Root causes resolved per NPCI specs; 29 unit tests pass. |
+| Merchant UPI QR Fix | **CODE & BUILD VERIFIED** | Payee name disambiguation, zero-alteration signature preservation, fallback intent launch; 49 merchant tests pass. |
 | Render Backend Deployment | **UNVERIFIED — REQUIRES USER ACTION** | Awaiting Blueprint launch in Render dashboard. |
 | Physical Device Verification | **UNVERIFIED — REQUIRES HARDWARE TEST** | No physical device attached to local environment. |
 | Live Merchant UPI Payment | **UNVERIFIED — REQUIRES PHYSICAL DEVICE WITH ACTIVE SIM** | Real banking transaction clearance cannot be simulated. |
@@ -543,3 +543,40 @@ Check in-app Settings -> Payment Diagnostics for masked URI logs and raw intent 
 > **UNVERIFIED — REQUIRES PHYSICAL DEVICE WITH ACTIVE SIM**
 > Automated tests and code-level verification confirm 100% compliance with NPCI UPI specifications. However, live merchant banking transactions require an actual physical device with an active Indian SIM card and authorized UPI bank account.
 
+
+
+---
+
+## SECTION S — MERCHANT QR PAYEE NAME DISAMBIGUATION & ZERO-ALTERATION PRODUCTION AUDIT
+
+### 1. Root Cause Summary
+1. **Payee Name Provider Overlap**: When scanning merchant QRs where the `pn` parameter was either missing or set to provider default/placeholder strings (e.g. "PhonePe", "PhonePe Merchant", "Paytm", "Google Pay"), the payee display showed the payment provider brand rather than the real merchant name.
+2. **Cryptographic Signature Invalidation**: Attempting to inject amount (`am=X.XX`) into cryptographically signed static merchant standees (`sign=...`) broke the digital signature computed by the acquiring bank. External UPI apps (PhonePe, Google Pay, Paytm) immediately rejected the payment intent with security or tampering errors.
+3. **Intent Launch Resilience**: When launching via targeted package names, failures in activity resolution could trap the user instead of seamlessly delegating to Android's native system chooser.
+
+### 2. Comprehensive Solutions Implemented
+1. **Payee Name Provider Disambiguation**:
+   - Implemented `isPspOrPlaceholderName()` and `getMerchantDisplayName()` in `@paytrack/shared`.
+   - Any QR with `pn` matching PSP brand names ("PhonePe", "Paytm", "Google Pay", "BHIM", "BharatPe", etc.) or generic placeholders ("Merchant", "Store", "N/A", "null") has `payload.pn` set to `undefined`.
+   - When `pn` is absent or filtered, the UI universally displays **"Merchant name unavailable"**. PayTrack never invents a merchant name.
+   - For duplicate parameters (e.g. `pn=PhonePe&pn=RealStore`), parser prioritizes genuine merchant names.
+2. **Cryptographic Signature Zero-Alteration Guarantee**:
+   - In `getZeroAlterationUpiLaunchUri()`, any QR with `sign=` is treated as strictly immutable and passed **100% untouched byte-for-byte**.
+   - Zero parameters are injected into signed payloads, guaranteeing that digital signatures remain completely valid and accepted by bank UPI apps.
+   - For unsigned QRs, user-entered amount is cleanly injected with RFC 3986 space encoding (`%20`).
+3. **Android Intent Chooser Fallback**:
+   - In `apps/mobile/src/lib/upiLaunch.ts`, any failure when targeting a specific UPI package automatically falls back to launching the Android system chooser.
+   - Secondary fallback to `Linking.openURL()` ensures high compatibility across diverse OEM ROMs.
+   - Declared explicit package visibility queries for major UPI apps in `AndroidManifest.xml` and `withUpiQueries.js`.
+
+### 3. Verification & Test Results
+- **Shared Tests**: 136/136 passed (including 49 dedicated merchant QR tests across all 20 Phase 7 scenarios).
+- **Server Tests**: 13/13 passed.
+- **Monorepo Total**: **149/149 tests passed** (0 failures).
+- **TypeScript Typecheck**: **0 errors** across `@paytrack/shared`, `@paytrack/server`, and `apps/mobile`.
+- **Server Build**: Done in 38ms (`dist/index.js`, `dist/migrate.js`).
+- **Expo Android Export**: Cleanly bundled 2,073 modules (`assets/index.android.bundle`).
+- **Release Binaries Built**:
+  - APK: `PayTrack-release.apk` (140,968,197 bytes)
+  - AAB: `PayTrack-release.aab` (93,029,943 bytes)
+  - Package: `com.paytrack.expensetracker`, Version: `1.0.7` (8)

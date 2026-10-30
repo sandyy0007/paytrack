@@ -50,7 +50,7 @@ export const TransactionCard = memo(function TransactionCard({ expense: e, onPre
         <Icon name={categoryIcon(cat.icon)} size={20} color={cat.color} />
       </View>
       <View style={{ flex: 1, gap: 2 }}>
-        <Text style={type.bodyStrong} numberOfLines={1}>{e.payeeName || e.upiId || 'Cash payment'}</Text>
+        <Text style={type.bodyStrong} numberOfLines={1}>{e.payeeName || (e.paymentMethod === 'UPI' ? 'Merchant name unavailable' : 'Cash payment')}</Text>
         <Text style={[type.label]} numberOfLines={1}>
           {e.financialType === 'LENT' ? 'Money Lent · Udhaar' : (e.reason ? `${e.reason} · ${e.category}` : e.category)}
         </Text>

@@ -173,7 +173,7 @@ export default function Success() {
           </View>
 
           {isLent ? <Row k="Type" v="Money Lent (Udhaar)" /> : null}
-          <Row k="Payee Name" v={e.payeeName ?? '—'} />
+          <Row k="Payee Name" v={e.payeeName ?? 'Merchant name unavailable'} />
           <Row k="Payee UPI ID" v={e.upiId ?? '—'} copy />
           <Row k="Purpose / Category" v={e.reason ? `${e.reason} · ${e.category}` : e.category} />
           {e.utr ? <Row k="Bank UTR" v={e.utr} copy /> : null}
