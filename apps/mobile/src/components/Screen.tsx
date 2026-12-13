@@ -27,8 +27,9 @@ export function Screen({ children, scroll = true, title, subtitle, back, right, 
   const insets = useSafeAreaInsets();
   const themeMode = useSettings((s) => s.themeMode);
   const isLight = themeMode === 'light';
+  const webFrame = Platform.OS === 'web' ? styles.webFrame : undefined;
   const header = (title || back || right) && (
-    <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
+    <View style={[styles.header, webFrame, { paddingTop: insets.top + space.sm }]}>
       {back ? (
         <IconButton icon="chevron-back" label="Go back" onPress={typeof back === 'function' ? back : () => (router.canGoBack() ? router.back() : router.replace('/home'))} />
       ) : (
@@ -44,7 +45,7 @@ export function Screen({ children, scroll = true, title, subtitle, back, right, 
   const pad = { paddingBottom: (footer ? space.lg : insets.bottom + space.xxl) + bottomInset };
   const body = scroll ? (
     <ScrollView
-      contentContainerStyle={[styles.content, !header && { paddingTop: insets.top + space.lg }, pad, contentStyle]}
+      contentContainerStyle={[styles.content, webFrame, !header && { paddingTop: insets.top + space.lg }, pad, contentStyle]}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
       refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={colors.primary} colors={[colors.primary]} progressBackgroundColor={colors.bgElevated} /> : undefined}
@@ -52,13 +53,13 @@ export function Screen({ children, scroll = true, title, subtitle, back, right, 
       {children}
     </ScrollView>
   ) : (
-    <View style={[styles.content, { flex: 1 }, !header && { paddingTop: insets.top + space.lg }, pad, contentStyle]}>{children}</View>
+    <View style={[styles.content, webFrame, { flex: 1 }, !header && { paddingTop: insets.top + space.lg }, pad, contentStyle]}>{children}</View>
   );
   const inner = (
     <>
       {header}
       {body}
-      {footer ? <View style={[styles.footer, { paddingBottom: insets.bottom + space.lg }]}>{footer}</View> : null}
+      {footer ? <View style={[styles.footer, webFrame, { paddingBottom: insets.bottom + space.lg }]}>{footer}</View> : null}
     </>
   );
   return (
@@ -78,4 +79,5 @@ const styles = StyleSheet.create({
   right: { minWidth: 48, alignItems: 'flex-end' },
   content: { paddingHorizontal: space.xl, gap: space.lg },
   footer: { paddingHorizontal: space.xl, paddingTop: space.md, gap: space.md },
+  webFrame: { maxWidth: 720, width: '100%', alignSelf: 'center' },
 });

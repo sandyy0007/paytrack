@@ -12,7 +12,7 @@ import { useSettings } from './settings';
 
 let configured = false;
 export function configureNotifications() {
-  if (configured) return;
+  if (Platform.OS === 'web' || configured) return;
   configured = true;
   Notifications.setNotificationHandler({
     handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
@@ -26,6 +26,7 @@ export function configureNotifications() {
 }
 
 export async function ensurePermission(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
   try {
     const cur = await Notifications.getPermissionsAsync();
     if (cur.granted) return true;

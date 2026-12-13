@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import { Platform } from 'react-native';
 import { useSession } from './session';
 import { useSettings } from './settings';
 
@@ -12,10 +13,19 @@ export class ApiError extends Error {
   }
 }
 
+const ANDROID_EMULATOR_DEFAULT = 'http://10.0.2.2:4000';
+
 export function apiBaseUrl(): string {
   const override = useSettings.getState().apiUrlOverride;
+  const envUrl = process.env.EXPO_PUBLIC_API_URL;
   const fromConfig = (Constants.expoConfig?.extra as { apiUrl?: string } | undefined)?.apiUrl;
-  return (override || fromConfig || 'http://10.0.2.2:4000').replace(/\/+$/, '');
+  return (override || envUrl || fromConfig || ANDROID_EMULATOR_DEFAULT).replace(/\/+$/, '');
+}
+
+export function isRemoteApiConfigured(): boolean {
+  const url = apiBaseUrl();
+  if (Platform.OS === 'web' && url === ANDROID_EMULATOR_DEFAULT) return false;
+  return Boolean(url);
 }
 
 interface Opts {
@@ -29,6 +39,9 @@ interface Opts {
 let refreshing: Promise<boolean> | null = null;
 
 async function doFetch(path: string, o: Opts, token?: string): Promise<Response> {
+  if (Platform.OS === 'web' && !isRemoteApiConfigured()) {
+    throw new ApiError(0, 'NETWORK', 'No backend server URL is configured for Web. Open Server settings to connect your PayTrack API, or continue without an account.');
+  }
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), o.timeoutMs ?? 15_000);
   try {

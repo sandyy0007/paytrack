@@ -5,7 +5,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useEffect, useState } from 'react';
-import { AppState, Text, View } from 'react-native';
+import { AppState, Platform, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ErrorState } from '@/components/States';
@@ -45,14 +45,16 @@ export default function RootLayout() {
     const stop = startSyncListeners();
     const appSub = AppState.addEventListener('change', (s) => s === 'active' && scheduleSync(500));
     // Notification tap → open the related expense.
-    const notifSub = Notifications.addNotificationResponseReceivedListener((r) => {
-      const id = r.notification.request.content.data?.expenseId;
-      if (typeof id === 'string') router.push({ pathname: '/activity/[id]', params: { id } });
-    });
+    const notifSub = Platform.OS !== 'web'
+      ? Notifications.addNotificationResponseReceivedListener((r) => {
+          const id = r.notification.request.content.data?.expenseId;
+          if (typeof id === 'string') router.push({ pathname: '/activity/[id]', params: { id } });
+        })
+      : null;
     return () => {
       stop();
       appSub.remove();
-      notifSub.remove();
+      notifSub?.remove();
     };
   }, [ready]);
 

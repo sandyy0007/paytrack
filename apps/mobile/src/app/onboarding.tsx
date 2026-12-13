@@ -51,23 +51,25 @@ export default function Onboarding() {
         onViewableItemsChanged={onViewable}
         viewabilityConfig={{ viewAreaCoveragePercentThreshold: 60 }}
         renderItem={({ item, index: i }) => (
-          <View style={{ width, paddingHorizontal: space.xxl, justifyContent: 'center', gap: space.xxl }}>
-            <Animated.View entering={FadeInUp.delay(80).duration(500)} style={{ alignItems: 'center' }}>
-              <GlassCard variant="hero" padding={space.xxxl} style={{ borderRadius: radius.xxl }}>
-                <View style={[styles.orb, { backgroundColor: `${item.accent}22`, borderColor: `${item.accent}66` }]}>
-                  <Icon name={item.icon} size={56} color={item.accent} />
-                </View>
-              </GlassCard>
-            </Animated.View>
-            <Animated.View entering={FadeInDown.delay(160).duration(500)} style={{ gap: space.md }}>
-              <Text style={[type.overline, { color: item.accent }]}>{`0${i + 1} / 0${PAGES.length}`}</Text>
-              <Text style={type.h1} accessibilityRole="header">{item.title}</Text>
-              <Text style={[type.body, { color: colors.textSecondary }]}>{item.body}</Text>
-            </Animated.View>
+          <View style={{ width, paddingHorizontal: space.xxl, justifyContent: 'center', alignItems: 'center' }}>
+            <View style={{ width: '100%', maxWidth: 520, gap: space.xxl }}>
+              <Animated.View entering={FadeInUp.delay(80).duration(500)} style={{ alignItems: 'center' }}>
+                <GlassCard variant="hero" padding={space.xxxl} style={{ borderRadius: radius.xxl }}>
+                  <View style={[styles.orb, { backgroundColor: `${item.accent}22`, borderColor: `${item.accent}66` }]}>
+                    <Icon name={item.icon} size={56} color={item.accent} />
+                  </View>
+                </GlassCard>
+              </Animated.View>
+              <Animated.View entering={FadeInDown.delay(160).duration(500)} style={{ gap: space.md }}>
+                <Text style={[type.overline, { color: item.accent }]}>{`0${i + 1} / 0${PAGES.length}`}</Text>
+                <Text style={type.h1} accessibilityRole="header">{item.title}</Text>
+                <Text style={[type.body, { color: colors.textSecondary }]}>{item.body}</Text>
+              </Animated.View>
+            </View>
           </View>
         )}
       />
-      <View style={[styles.bottom, { paddingBottom: insets.bottom + space.xl }]}>
+      <View style={[styles.bottom, { paddingBottom: insets.bottom + space.xl, width: '100%', maxWidth: 520, alignSelf: 'center' }]}>
         <View style={styles.dots} accessibilityLabel={`Page ${index + 1} of ${PAGES.length}`}>
           {PAGES.map((_, i) => <View key={i} style={[styles.dot, i === index && styles.dotOn]} />)}
         </View>

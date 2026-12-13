@@ -73,6 +73,11 @@
     "experiments": {
       "typedRoutes": false
     },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/icon.png"
+    },
     "extra": {
       "apiUrl": "http://10.0.2.2:4000"
     }

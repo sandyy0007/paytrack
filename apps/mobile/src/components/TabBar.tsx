@@ -1,7 +1,7 @@
 import type { BottomTabBarProps } from 'expo-router/tabs';
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSettings } from '@/lib/settings';
 import { colors, fonts, space } from '@/theme/tokens';
@@ -62,7 +62,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
 
 const styles = StyleSheet.create({
   wrap: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderStrong },
-  bar: { height: TAB_BAR_HEIGHT, flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.sm },
+  bar: { height: TAB_BAR_HEIGHT, flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.sm, ...(Platform.OS === 'web' ? { maxWidth: 720, width: '100%', alignSelf: 'center' } : {}) },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', height: TAB_BAR_HEIGHT, gap: 3 },
   label: { fontFamily: fonts.medium, fontSize: 11, color: colors.textMuted },
   indicator: { position: 'absolute', top: 0, width: 22, height: 3, borderRadius: 2, backgroundColor: colors.primary },
